@@ -39,19 +39,18 @@ echo "✓ Required environment variables validated"
 grep -v '^#' /app/.env | grep -v '^$' >> /etc/environment
 echo "✓ Environment variables exported for cron"
 
-# Run an initial check to verify everything works
+# Run an initial check, and start cron whatever it says. Exiting here would hand
+# the failure to compose's `restart: unless-stopped`, which logs in to Hyundai
+# again every minute for as long as the API is down. Cron retries hourly.
 echo ""
 echo "Running initial fuel check..."
 cd /app
-npx tsx monitor.ts
-
-if [ $? -eq 0 ]; then
+if npx tsx monitor.ts; then
     echo ""
     echo "✓ Initial check successful"
 else
     echo ""
-    echo "✗ Initial check failed - please check your credentials"
-    exit 1
+    echo "✗ Initial check failed - see the error above. Cron will retry on the hour."
 fi
 
 # Start cron in the foreground

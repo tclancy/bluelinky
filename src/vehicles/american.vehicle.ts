@@ -16,6 +16,7 @@ import {
 } from '../interfaces/common.interfaces';
 import { RequestHeaders } from '../interfaces/american.interfaces';
 
+import { joinUrl, manageBluelinkyError, parseJsonReply } from '../tools/common.tools';
 import { Vehicle } from './vehicle';
 import { URLSearchParams } from 'url';
 import { AmericanController } from '../controllers/american.controller';
@@ -59,10 +60,7 @@ export default class AmericanVehicle extends Vehicle {
       headers: { ...this.getDefaultHeaders() },
     });
 
-    if (response.statusCode !== 200) {
-      throw 'Failed to get odometer reading!';
-    }
-    const data = JSON.parse(response.body);
+    const data = parseJsonReply(response, 'AmericanVehicle.odometer');
     const foundVehicle = data.enrolledVehicleDetails.find(item => {
       return item.vehicleDetails.vin === this.vin();
     });
@@ -84,11 +82,7 @@ export default class AmericanVehicle extends Vehicle {
       headers: { ...this.getDefaultHeaders() },
     });
 
-    if (response.statusCode !== 200) {
-      throw 'Failed to get location!';
-    }
-
-    const data = JSON.parse(response.body);
+    const data = parseJsonReply(response, 'AmericanVehicle.location');
     return {
       latitude: data.coord.lat,
       longitude: data.coord.lon,
@@ -258,7 +252,7 @@ export default class AmericanVehicle extends Vehicle {
       },
     });
 
-    const { vehicleStatus } = JSON.parse(response.body);
+    const { vehicleStatus } = parseJsonReply(response, 'AmericanVehicle.status');
     const parsedStatus: VehicleStatus = {
       chassis: {
         hoodOpen: vehicleStatus?.hoodOpen,
@@ -387,15 +381,19 @@ export default class AmericanVehicle extends Vehicle {
     // if we refreshed token make sure to apply it to the request
     options.headers.access_token = this.controller.session.accessToken;
 
-    const response = await got(`${this.controller.environment.baseUrl}/${service}`, {
-      throwHttpErrors: false,
-      ...options,
-    });
+    try {
+      const response = await got(joinUrl(this.controller.environment.baseUrl, service), {
+        throwHttpErrors: false,
+        ...options,
+      });
 
-    if (response?.body) {
-      logger.debug(response.body);
+      if (response?.body) {
+        logger.debug(response.body);
+      }
+
+      return response;
+    } catch (err) {
+      throw manageBluelinkyError(err, 'AmericanVehicle');
     }
-
-    return response;
   }
 }
