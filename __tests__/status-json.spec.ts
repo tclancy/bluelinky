@@ -10,6 +10,18 @@ import {
   statusReport,
 } from '../src/status-json';
 
+/** Five minutes after the fixtures' newest check: when the producer reads it. */
+const PRODUCER_TICK = Date.parse('2026-09-22T18:05:00.000Z');
+const HOUR_MS = 60 * 60 * 1000;
+
+beforeEach(() => {
+  jest.spyOn(Date, 'now').mockReturnValue(PRODUCER_TICK);
+});
+
+afterEach(() => {
+  jest.restoreAllMocks();
+});
+
 /**
  * A row in the shape the live plexpi database actually stores, with the two
  * timestamps DELIBERATELY far apart. `ts` is when the monitor ran; the car
@@ -453,6 +465,62 @@ describe('statusReport', () => {
     });
 
     fs.rmSync(dir, { recursive: true });
+  });
+});
+
+/**
+ * tclancy/homelab#819. From 2026-12-03 every monitor run failed, nothing wrote a
+ * new row, and this command went on serving the last one with exit 0 for twelve
+ * days. Exit 1 is what fails the producer's unit, and that is what alerts.
+ */
+describe('a monitor that has stopped completing its checks', () => {
+  let dir: string;
+  let dbPath: string;
+
+  beforeEach(() => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bluelinky-stale-'));
+    dbPath = path.join(dir, 'vehicle-monitor.db');
+  });
+
+  afterEach(() => {
+    fs.rmSync(dir, { recursive: true });
+  });
+
+  /** The report at a producer tick that follows `missed` failed hourly checks. */
+  function reportAfterMissing(missed: number, overrides: Partial<CheckRow> = {}) {
+    const db = new VehicleDb(dbPath);
+    const check = row(overrides);
+    delete check.id;
+    db.insertCheck(check);
+    db.close();
+    jest.spyOn(Date, 'now').mockReturnValue(PRODUCER_TICK + missed * HOUR_MS);
+    return statusReport(dbPath);
+  }
+
+  it.each([0, 1, 2, 3])('still serves the reading after %i missed checks', missed => {
+    expect(reportAfterMissing(missed).code).toBe(0);
+  });
+
+  it('refuses after the fourth', () => {
+    const report = reportAfterMissing(4);
+    expect(report.code).toBe(1);
+    expect(report.stdout).toBe('');
+  });
+
+  it('says when the last check was, how long ago, and where to look', () => {
+    const { stderr } = reportAfterMissing(12 * 24);
+    expect(stderr).toContain('2026-09-22T18:00:09.885Z');
+    expect(stderr).toContain('288h ago');
+    expect(stderr).toContain('docker logs bluelinky-fuel-monitor');
+  });
+
+  it('does not mistake a quiet car for a dead monitor', () => {
+    const aWeekEarlier = { car_reported_at: '2026-09-15T11:04:00.000Z' };
+    expect(reportAfterMissing(0, aWeekEarlier).code).toBe(0);
+  });
+
+  it('refuses a check time it cannot read, rather than trusting it', () => {
+    expect(reportAfterMissing(0, { ts: 'not a date' }).code).toBe(1);
   });
 });
 

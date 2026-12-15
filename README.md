@@ -115,10 +115,14 @@ not source `/app/.env`, so if you set that variable you must also pass it with
 
 Exit codes, which are the diagnostic:
 
-| Code | Meaning                                                                                                                |
-| ---- | ---------------------------------------------------------------------------------------------------------------------- |
-| 0    | a JSON object on stdout                                                                                                |
-| 1    | the database could not be opened, could not be queried, or its newest row has no `car_reported_at` — stderr says which |
+| Code | Meaning                                                                                                                                                     |
+| ---- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0    | a JSON object on stdout                                                                                                                                     |
+| 1    | the database could not be opened, could not be queried, its newest row has no `car_reported_at`, or that row is more than 3.5 hours old — stderr says which |
+
+The last one is the alarm for a dead monitor. A failed `monitor.ts` run writes
+no row, so an old newest row means the hourly checks are failing. Exit 1 fails
+the producer's systemd unit, and that is what sends the alert.
 
 `reported_at` is **`checks.car_reported_at`** — when the _car_ last reported to
 Hyundai — and never `checks.ts`, which is when the monitor ran. The two really
