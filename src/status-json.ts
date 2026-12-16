@@ -175,6 +175,38 @@ export const NO_USABLE_READING =
   'Rows written before the car_reported_at column existed never will; the next ' +
   'monitor.ts run writes one that does -- on container start, then hourly at :00.';
 
+const HOUR_MS = 60 * 60 * 1000;
+
+/**
+ * How old the newest check may be before this command refuses to serve it.
+ *
+ * A failed `monitor.ts` run writes no row, so the age of the newest one is how
+ * long the monitor has been failing. The producer reads at :05, so 3.5 hours
+ * refuses at the fourth missed check in a row. Hyundai's two announced
+ * maintenance nights (2026-12-03, 2026-12-10) each cost one run to the window
+ * itself, so a normal one stays quiet.
+ */
+const MAX_CHECK_AGE_MS = 3.5 * HOUR_MS;
+
+/**
+ * Why the monitor counts as stopped, or null while it is still running.
+ *
+ * Judged on `ts`, when the monitor last succeeded, and not on `car_reported_at`:
+ * a parked car can be quiet for days while every check works.
+ */
+function monitorStopped(check: CheckRow): string | null {
+  const age = Date.now() - Date.parse(check.ts);
+  // An unparseable `ts` gives NaN, which fails this comparison and is refused.
+  if (age <= MAX_CHECK_AGE_MS) {
+    return null;
+  }
+  return (
+    `the monitor has stopped reading the car: last good check ${check.ts}, ` +
+    `${Math.floor(age / HOUR_MS)}h ago. It should run hourly. ` +
+    'The error is in: docker logs bluelinky-fuel-monitor'
+  );
+}
+
 /**
  * What the entry point should print, and with which exit code.
  *
@@ -217,8 +249,12 @@ export function statusReport(dbPath: string = resolveDbPath()): {
   try {
     const check = db.getLastCheck();
     const document = buildStatusDocument(check, tpmsFor(db, check));
-    if (document === null) {
+    if (check === null || document === null) {
       return { code: 1, stdout: '', stderr: NO_USABLE_READING };
+    }
+    const stopped = monitorStopped(check);
+    if (stopped !== null) {
+      return { code: 1, stdout: '', stderr: stopped };
     }
     return { code: 0, stdout: JSON.stringify(document), stderr: '' };
   } catch (err) {
