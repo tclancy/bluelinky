@@ -41,7 +41,7 @@ npm run build
   behaviour.
 - Never commit a `.env` file or a credential. This repo is public.
 - Do not run `npm run monitor`, `npm run monitor-fuel`, `npm run get-fuel` or
-  the `debug` and `test-alert` scripts as a check. They can contact the real
+  any `debug*` or `test-alert*` script as a check. They can contact the real
   car's account or send real alerts. The tests need neither.
 - `status-json.ts` must not call Hyundai. It reads the database, read-only.
 - Its output is an interface. `vehicle`, `range_miles` and `reported_at` are
